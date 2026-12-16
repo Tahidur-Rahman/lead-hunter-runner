@@ -1,0 +1,65 @@
+name: 15-Min Cloud Runner
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      min_score:
+        description: "Minimum lead score (0-100)"
+        required: false
+        default: "65"
+
+concurrency:
+  group: lead-hunter-15m
+  cancel-in-progress: false
+
+jobs:
+  run-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout private workspace
+        uses: actions/checkout@v4
+        with:
+          repository: Tahidur-Rahman/personal-master-profile
+          token: ${{ secrets.PROFILE_REPO_TOKEN }}
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run outreach cycle (privacy-safe logs)
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_USER_2: ${{ secrets.GMAIL_USER_2 }}
+          GMAIL_APP_PASSWORD_2: ${{ secrets.GMAIL_APP_PASSWORD_2 }}
+          GMAIL_USER_3: ${{ secrets.GMAIL_USER_3 }}
+          GMAIL_APP_PASSWORD_3: ${{ secrets.GMAIL_APP_PASSWORD_3 }}
+          ALERT_TO_EMAIL: ${{ secrets.ALERT_TO_EMAIL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM_EMAIL: ${{ secrets.SMTP_FROM_EMAIL }}
+          DAILY_CAP: ${{ secrets.DAILY_CAP }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.PROFILE_REPO_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          MIN_SCORE="${{ github.event.inputs.min_score || '65' }}"
+          # Keep public runner logs 100% free of client emails/PII; only print aggregate counts
+          python3 automation/lead_hunter/run.py --min-score "$MIN_SCORE" --auto-send --auto-send-min-score 70 --daily-cap 45 --no-self-email > /tmp/run.log 2>&1 || true
+          grep -E "^(Collected|Fresh|Qualified|ANALYTICS SUMMARY|Daily safety|No new qualified)" /tmp/run.log || echo "Cycle completed."
+          rm -f /tmp/run.log
+
+      - name: Sync state back to private repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add automation/data/
+          git diff --staged --quiet || (git commit -m "chore(leads): sync 15-min cloud run" && git pull --rebase origin main && git push origin main)
